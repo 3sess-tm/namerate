@@ -1,0 +1,13 @@
+{
+  "name": "namen-swipe",
+  "private": true,
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:local": "wrangler d1 execute namen-swipe --local --file=schema.sql",
+    "db:remote": "wrangler d1 execute namen-swipe --remote --file=schema.sql"
+  },
+  "devDependencies": {
+    "wrangler": "^4"
+  }
+}

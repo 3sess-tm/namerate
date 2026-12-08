@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Namen-Swipe</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#2f3ce0;--card:#fbf9ff;--ink:#14123a;--yes:#12a97b;--no:#e8484f;--on-bg:#fff;
+ box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root{--bg:#10112e;--card:#1f2050;--ink:#f1efff;--yes:#34d3a2;--no:#ff7076}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--on-bg);font-family:"Bricolage Grotesque",system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;overflow:hidden}
+header{padding:18px 20px 0;text-align:center}
+h1{margin:0;font-size:1.1rem;font-weight:800}
+#count{opacity:.8;font-size:.9rem;margin-top:2px}
+#stage{position:relative;flex:1;width:100%;max-width:420px;padding:20px;display:flex}
+.card{position:absolute;inset:20px;background:var(--card);color:var(--ink);border-radius:28px;display:flex;align-items:center;justify-content:center;touch-action:none;user-select:none;cursor:grab;box-shadow:0 18px 40px rgba(0,0,0,.25);will-change:transform}
+.card.back{transform:scale(.95) translateY(12px);opacity:.7;pointer-events:none}
+.name{font-size:clamp(2.6rem,14vw,4.4rem);font-weight:800;letter-spacing:-.03em;padding:0 16px;text-align:center;overflow-wrap:anywhere}
+.stamp{position:absolute;top:28px;font-weight:800;font-size:1.6rem;border:4px solid;border-radius:12px;padding:2px 12px;opacity:0}
+.stamp.y{left:24px;color:var(--yes);transform:rotate(-12deg)}
+.stamp.n{right:24px;color:var(--no);transform:rotate(12deg)}
+nav{display:flex;gap:16px;padding:0 20px 22px}
+button{font:inherit;font-weight:800;border:0;border-radius:999px;padding:14px 26px;cursor:pointer;background:var(--card);color:var(--ink)}
+button:focus-visible{outline:3px solid #ffd84d;outline-offset:3px}
+#no{color:var(--no)}#yes{color:var(--yes)}
+button:disabled{opacity:.4;cursor:default}
+#done{display:none;flex:1;width:100%;max-width:420px;padding:20px;overflow:auto;text-align:center}
+#done h2{font-size:1.8rem;margin:10px 0}
+#likes{list-style:none;padding:0;margin:16px 0;display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+#likes li{background:var(--card);color:var(--ink);border-radius:999px;padding:8px 16px;font-weight:800}
+@media (prefers-reduced-motion:reduce){.card{transition:none!important}}
+</style>
+</head>
+<body>
+<header><h1>Namen-Swipe</h1><div id="count"></div></header>
+<main id="stage" aria-live="polite"></main>
+<section id="done">
+  <h2 id="doneTitle"></h2>
+  <ul id="likes"></ul>
+  <button id="again">Nochmal von vorn</button>
+</section>
+<nav id="nav">
+  <button id="no" aria-label="Verwerfen">Nö</button>
+  <button id="undo" aria-label="Zurück">Zurück</button>
+  <button id="yes" aria-label="Behalten">Gefällt mir</button>
+</nav>
+
+<!-- Die Namensliste steht in names.js -->
+<script src="names.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const stage = $("stage");
+let queue, idx, liked, history, busy = false;
+let SD = { stats: {}, aff: {} }; // Serverdaten: Beliebtheit + Affinität
+
+/* ---------- API (Fehler werden verschluckt: die App läuft auch ohne Server) ---------- */
+const api = (path, body) =>
+  fetch("/api/" + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })
+    .then(r => r.ok ? r.json() : null)
+    .catch(() => null);
+const recent = () => liked.slice(-30);
+const race = p => Promise.race([p, new Promise(r => setTimeout(r, 500))]);
+
+async function loadRank(){
+  const d = await api("rank", { liked: recent() });
+  if (d && d.stats) SD = d;
+}
+
+/* Sortiert die noch offenen Namen ab Position "from" */
+function applyRank(from){
+  if (!SMART) return;
+  const sc = {};
+  queue.slice(from).forEach(c => {
+    const [seen, likes] = SD.stats[c] || [0, 0];
+    sc[c] = (SD.aff[c] || 0) * 3 + (likes + 1) / (seen + 2) + Math.random() * .3;
+  });
+  queue = queue.slice(0, from).concat(queue.slice(from).sort((a, b) => sc[b] - sc[a]));
+}
+
+/* ---------- App ---------- */
+async function start(){
+  const all = [...new Set(NAMES)];
+  queue = SHUFFLE ? all.sort(() => Math.random() - .5) : all;
+  idx = 0; liked = []; history = []; busy = false;
+  $("done").style.display = "none"; $("nav").style.display = "flex"; stage.style.display = "flex";
+  await race(loadRank());
+  applyRank(0);
+  render();
+}
+
+function render(){
+  stage.innerHTML = "";
+  $("count").textContent = Math.min(idx + 1, queue.length) + " / " + queue.length;
+  $("undo").disabled = history.length === 0;
+  busy = false;
+  if (idx >= queue.length) return finish();
+  if (queue[idx + 1]) stage.append(makeCard(queue[idx + 1], true));
+  const top = makeCard(queue[idx], false);
+  stage.append(top);
+  drag(top);
+}
+
+function makeCard(name, back){
+  const c = document.createElement("div");
+  c.className = "card" + (back ? " back" : "");
+  c.innerHTML = '<span class="stamp y">JA</span><span class="stamp n">NEIN</span><div class="name"></div>';
+  c.querySelector(".name").textContent = name;
+  return c;
+}
+
+function drag(card){
+  let x0 = null, dx = 0;
+  const [y, n] = card.querySelectorAll(".stamp");
+  card.onpointerdown = e => { x0 = e.clientX; card.setPointerCapture(e.pointerId); card.style.transition = "none"; };
+  card.onpointermove = e => {
+    if (x0 === null) return;
+    dx = e.clientX - x0;
+    card.style.transform = `translateX(${dx}px) rotate(${dx / 18}deg)`;
+    y.style.opacity = Math.max(0, dx / 100); n.style.opacity = Math.max(0, -dx / 100);
+  };
+  card.onpointerup = () => {
+    if (x0 === null) return;
+    x0 = null;
+    if (Math.abs(dx) > 100) decide(dx > 0);
+    else { card.style.transition = "transform .2s"; card.style.transform = ""; y.style.opacity = n.style.opacity = 0; }
+    dx = 0;
+  };
+}
+
+function decide(yes){
+  if (busy || idx >= queue.length) return;
+  busy = true;
+  const card = stage.querySelector(".card:not(.back)");
+  const name = queue[idx], w = recent();
+  history.push({ name, yes, w });
+  if (yes) liked.push(name);
+  idx++;
+  // erst Swipe speichern, dann neu bewerten – mit kurzem Timeout, damit nichts hängt
+  const saved = api("swipe", { name, yes, with: w }).then(loadRank);
+  card.style.transition = "transform .25s, opacity .25s";
+  card.style.transform = `translateX(${yes ? 600 : -600}px) rotate(${yes ? 25 : -25}deg)`;
+  card.style.opacity = 0;
+  setTimeout(async () => { await race(saved); applyRank(idx); render(); }, 220);
+}
+
+function undo(){
+  if (busy || !history.length) return;
+  const last = history.pop();
+  if (last.yes) liked.pop();
+  idx--;
+  api("swipe", { name: last.name, yes: last.yes, with: last.w, undo: true });
+  $("done").style.display = "none"; $("nav").style.display = "flex"; stage.style.display = "flex";
+  render();
+}
+
+function finish(){
+  stage.style.display = "none"; $("nav").style.display = "none"; $("done").style.display = "block";
+  $("doneTitle").textContent = liked.length ? liked.length + " Favoriten" : "Kein Name hat gepasst";
+  $("likes").innerHTML = "";
+  liked.forEach(n => { const li = document.createElement("li"); li.textContent = n; $("likes").append(li); });
+  $("count").textContent = "Fertig";
+}
+
+$("yes").onclick = () => decide(true);
+$("no").onclick = () => decide(false);
+$("undo").onclick = undo;
+$("again").onclick = start;
+document.addEventListener("keydown", e => {
+  if (e.key === "ArrowRight") decide(true);
+  else if (e.key === "ArrowLeft") decide(false);
+  else if (e.key === "Backspace") undo();
+});
+start();
+</script>
+</body>
+</html>
