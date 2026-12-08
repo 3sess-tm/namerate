@@ -1,5 +1,5 @@
 {
-  "name": "namen-swipe",
+  "name": "namerate",
   "main": "src/worker.js",
   "compatibility_date": "2025-09-01",
   // Statische Dateien aus ./public; nur /api/* läuft durch den Worker
@@ -11,7 +11,7 @@
     {
       "binding": "DB",
       "database_name": "namen-swipe",
-      "database_id": "HIER_DIE_DATABASE_ID_EINTRAGEN"
+      "database_id": "8ac2e5c2-0deb-4d87-9b79-ec0486ab5a30"
     }
   ]
 }
