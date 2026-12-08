@@ -1,6 +1,6 @@
 {
   "name": "namerate",
-  "main": "src/worker.js",
+  "main": "worker.js",
   "compatibility_date": "2025-09-01",
   // Statische Dateien aus ./public; nur /api/* läuft durch den Worker
   "assets": {
